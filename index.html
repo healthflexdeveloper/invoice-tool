@@ -1,0 +1,266 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self'; worker-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'">
+  <title>Invoice desk</title>
+  <link rel="icon" href="favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <main class="sheet">
+    <header class="masthead">
+      <h1 id="issuerName">Invoice desk</h1>
+    </header>
+    <div class="double-rule" aria-hidden="true"></div>
+
+    <div class="body-grid">
+      <aside class="stub" aria-label="Invoice details">
+        <div class="profile-block">
+          <label for="profileSelect" class="eyebrow">Billing from</label>
+          <div class="profile-row">
+            <select id="profileSelect" aria-label="Who is billing"></select>
+            <button type="button" class="link-btn" id="editProfile" hidden>Edit details</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <label for="invoiceNo">Invoice number</label>
+          <input id="invoiceNo" inputmode="numeric" autocomplete="off" maxlength="8" value="">
+          <div class="field-hint" id="invoiceNoHint"></div>
+        </div>
+
+        <div class="field">
+          <label for="invoiceDate">Invoice date</label>
+          <input id="invoiceDate" inputmode="numeric" autocomplete="off" maxlength="10" placeholder="DD-MM-YYYY" value="">
+          <div class="field-hint" id="dateHint">DD-MM-YYYY</div>
+        </div>
+
+        <div class="client-block">
+          <div class="client-head">
+            <span class="eyebrow">Billed to</span>
+            <button type="button" class="link-btn" id="editClient">Edit</button>
+          </div>
+          <span class="client-name" id="clientName">Not set</span>
+        </div>
+
+        <div class="total-block" aria-live="polite">
+          <span class="eyebrow">Total</span>
+          <div class="total-amount" id="totalAmount">₹0</div>
+          <div class="total-words" id="totalWords">Rupees Zero Only</div>
+          <div class="total-count" id="totalCount">No rides added yet</div>
+        </div>
+
+        <p class="stub-note">Saved in this browser only. Use Backup / Restore to keep a copy.</p>
+      </aside>
+
+      <section class="main" aria-label="Rides">
+        <div class="setup-prompt" id="setupPrompt" hidden>
+          <strong>Finish setting up your invoice desk</strong>
+          <p>Your details stay in this browser. Nothing is uploaded anywhere.</p>
+          <div class="setup-actions">
+            <button type="button" class="btn btn-small" id="setupClient">Add billed-to client</button>
+            <button type="button" class="btn btn-small" id="setupProfile">Add billing person</button>
+          </div>
+        </div>
+
+        <div class="dropzone" id="dropzone" role="button" tabindex="0" aria-label="Upload Rapido receipts: drop PDFs here or press Enter to choose files">
+          <span class="paper-glyph" aria-hidden="true"></span>
+          <span class="dropzone-text">
+            <strong>Drop Rapido receipts here</strong>
+            <span>or click to choose PDFs. One batch becomes one invoice. Receipts are read in your browser.</span>
+          </span>
+          <input type="file" id="fileInput" accept="application/pdf,.pdf" multiple tabindex="-1">
+        </div>
+
+        <div class="busy" id="busy" hidden>Reading receipts…</div>
+        <div class="banner error" id="message" role="alert" hidden></div>
+
+        <table class="ledger" id="ledger" hidden>
+          <caption class="visually-hidden">Rides on this invoice</caption>
+          <colgroup>
+            <col class="col-check">
+            <col>
+            <col class="col-amount">
+            <col class="col-remove">
+          </colgroup>
+          <thead>
+            <tr>
+              <th scope="col"><span class="visually-hidden">Include</span></th>
+              <th scope="col">Ride</th>
+              <th scope="col" class="amount">Amount (₹)</th>
+              <th scope="col"><span class="visually-hidden">Remove</span></th>
+            </tr>
+          </thead>
+          <tbody id="rows"></tbody>
+        </table>
+
+        <div class="empty-state" id="emptyState">No rides yet. Drop receipts above, or add one manually below.</div>
+
+        <button type="button" class="link-btn align-start" id="addRow">+ Add a ride manually</button>
+
+        <div class="actions-row">
+          <button type="button" class="link-btn" id="openData">Backup / Restore</button>
+          <button type="button" class="btn btn-primary" id="generate">Generate invoice</button>
+        </div>
+
+        <div class="banner" id="result" role="status" hidden></div>
+      </section>
+    </div>
+  </main>
+
+  <dialog id="profileDialog" class="sheet-dialog" aria-labelledby="profileDialogTitle">
+    <form id="profileForm" novalidate>
+      <header class="dialog-head">
+        <h2 id="profileDialogTitle">Issuer &amp; bank details</h2>
+        <p>These print on the letterhead, sign-off and bank details of this person's invoices. Each person keeps their own invoice number.</p>
+      </header>
+
+      <div class="dialog-grid">
+        <div class="d-field">
+          <label for="pfName">Name on invoice</label>
+          <input id="pfName" type="text" autocomplete="off" placeholder="e.g. Priya Nair">
+        </div>
+        <div class="d-field">
+          <label for="pfPan">PAN</label>
+          <input id="pfPan" type="text" autocomplete="off">
+        </div>
+        <div class="d-field wide">
+          <label for="pfSigner">Signed as</label>
+          <input id="pfSigner" type="text" autocomplete="off" placeholder="e.g. Mr. Ravi Kumar - defaults to the name above">
+        </div>
+
+        <div class="d-field">
+          <label for="pfAccName">Account name</label>
+          <input id="pfAccName" type="text" autocomplete="off">
+        </div>
+        <div class="d-field">
+          <label for="pfAccNo">Account number</label>
+          <input id="pfAccNo" type="text" inputmode="numeric" autocomplete="off">
+        </div>
+        <div class="d-field">
+          <label for="pfAccType">Account type</label>
+          <input id="pfAccType" type="text" autocomplete="off" placeholder="Savings Account">
+        </div>
+        <div class="d-field">
+          <label for="pfIfsc">IFSC code</label>
+          <input id="pfIfsc" type="text" autocomplete="off" placeholder="e.g. HDFC0001234">
+        </div>
+        <div class="d-field wide">
+          <label for="pfBank">Bank name</label>
+          <input id="pfBank" type="text" autocomplete="off">
+        </div>
+        <div class="d-field wide">
+          <label for="pfBranch1">Branch address, line 1</label>
+          <input id="pfBranch1" type="text" autocomplete="off">
+        </div>
+        <div class="d-field wide">
+          <label for="pfBranch2">Branch address, line 2</label>
+          <input id="pfBranch2" type="text" autocomplete="off">
+        </div>
+        <div class="d-field">
+          <label for="pfBankPan">PAN on bank details</label>
+          <input id="pfBankPan" type="text" autocomplete="off">
+        </div>
+
+        <div class="d-field wide signature-field">
+          <span class="d-label">Signature (optional)</span>
+          <div class="signature-row">
+            <div class="signature-preview" id="sigPreview">
+              <img id="sigImage" alt="Signature preview" hidden>
+              <span id="sigPreviewEmpty">No signature</span>
+            </div>
+            <div class="signature-actions">
+              <div class="signature-buttons">
+                <button type="button" class="link-btn" id="sigChoose">Upload signature image</button>
+                <button type="button" class="link-btn" id="sigRemove" hidden>Remove signature</button>
+              </div>
+              <span class="field-hint">PNG, JPG or WebP on a plain background, up to 2 MB. Leave empty to print no signature.</span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="banner error dialog-error" id="profileError" role="alert" hidden></div>
+
+      <footer class="dialog-actions">
+        <button type="button" class="link-btn" id="profileCancel">Cancel</button>
+        <button type="submit" class="btn btn-primary" id="profileSave">Save details</button>
+      </footer>
+    </form>
+    <input type="file" id="sigFile" accept="image/png,image/jpeg,image/webp" hidden>
+  </dialog>
+
+  <dialog id="clientDialog" class="sheet-dialog sheet-dialog-narrow" aria-labelledby="clientDialogTitle">
+    <form id="clientForm" novalidate>
+      <header class="dialog-head">
+        <h2 id="clientDialogTitle">Billed-to client</h2>
+        <p>These details print under “To,” on every invoice. Saved in this browser only.</p>
+      </header>
+
+      <div class="dialog-grid">
+        <div class="d-field wide">
+          <label for="clName">Client name</label>
+          <input id="clName" type="text" autocomplete="off" placeholder="e.g. M/s. Example Traders Private Limited">
+        </div>
+        <div class="d-field wide">
+          <label for="clAddr1">Address, line 1</label>
+          <input id="clAddr1" type="text" autocomplete="off">
+        </div>
+        <div class="d-field wide">
+          <label for="clAddr2">Address, line 2</label>
+          <input id="clAddr2" type="text" autocomplete="off">
+        </div>
+        <div class="d-field">
+          <label for="clGst">GST number (optional)</label>
+          <input id="clGst" type="text" autocomplete="off">
+        </div>
+        <div class="d-field">
+          <label for="clPan">PAN (optional)</label>
+          <input id="clPan" type="text" autocomplete="off">
+        </div>
+      </div>
+
+      <div class="banner error dialog-error" id="clientError" role="alert" hidden></div>
+
+      <footer class="dialog-actions">
+        <button type="button" class="link-btn" id="clientCancel">Cancel</button>
+        <button type="submit" class="btn btn-primary" id="clientSave">Save client</button>
+      </footer>
+    </form>
+  </dialog>
+
+  <dialog id="dataDialog" class="sheet-dialog sheet-dialog-narrow" aria-labelledby="dataDialogTitle">
+    <div class="dialog-body">
+      <header class="dialog-head">
+        <h2 id="dataDialogTitle">Backup &amp; restore</h2>
+        <p>Profiles, bank details, signatures, counters and the client block live only in this browser. Download a backup before clearing browser data or moving to another computer.</p>
+      </header>
+
+      <section class="data-section">
+        <h3>Backup</h3>
+        <p>Downloads a file with the client details and every billing person, including signatures. It is not encrypted — keep it somewhere safe.</p>
+        <button type="button" class="btn btn-small" id="exportBackup">Download backup file</button>
+      </section>
+
+      <section class="data-section">
+        <h3>Restore</h3>
+        <p>Choose an <code>invoice-desk-backup.json</code> file. Restoring replaces everything currently saved in this browser.</p>
+        <input type="file" id="importFile" accept="application/json,.json" class="visually-hidden" tabindex="-1">
+        <button type="button" class="btn btn-small" id="importChoose">Choose backup file</button>
+        <div class="import-summary" id="importSummary" hidden></div>
+        <div class="banner error dialog-error" id="dataError" role="alert" hidden></div>
+        <button type="button" class="btn btn-primary btn-small" id="importConfirm" hidden>Replace saved data</button>
+      </section>
+
+      <footer class="dialog-actions">
+        <button type="button" class="link-btn" id="dataClose">Close</button>
+      </footer>
+    </div>
+  </dialog>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>
