@@ -203,9 +203,11 @@ export function validateProfileInput(raw, existingProfiles, originalId) {
       throw new Error("Someone else already uses that name. Choose a different name.");
     }
   }
+  const pan = clean(raw.pan);
+  if (!bank.pan) bank.pan = pan; // footer PAN falls back to the person's PAN
   return {
     name,
-    pan: clean(raw.pan),
+    pan,
     signer: clean(raw.signer) || name,
     bank,
   };
@@ -300,6 +302,8 @@ export function normalizeBackup(obj, makeId = newId) {
     if (!bank.account_name || !bank.account_number || !bank.ifsc || !bank.bank_name) {
       throw new Error(`The bank details for “${name}” in this backup are incomplete.`);
     }
+    const pan = clean(raw.pan);
+    if (!bank.pan) bank.pan = pan; // footer PAN falls back to the person's PAN
     let signature = null;
     if (raw.signature != null) {
       const sig = raw.signature;
@@ -328,7 +332,7 @@ export function normalizeBackup(obj, makeId = newId) {
     return {
       id: makeId(),
       name,
-      pan: clean(raw.pan),
+      pan,
       signer: clean(raw.signer) || name,
       bank,
       nextInvoiceNo: Number.isFinite(next) && next >= 1 ? next : 1,

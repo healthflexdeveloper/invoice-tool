@@ -428,8 +428,9 @@ export async function renderInvoice(opts) {
       pg.text(235.1, bankBase + BRANCH_LINE2_OFFSET, branchLines[1], { size: 11.2 });
     }
     const panBase = bankBase + BANK_ROW_OFFSETS[6];
+    const footerPan = (bank.pan || "").trim() || (profile.pan || "").trim();
     pg.text(LEFT, panBase, "PAN No.", { size: 11.9 });
-    pg.text(216.3, panBase, `- ${bank.pan || ""}`, { size: 11.2 });
+    pg.text(216.3, panBase, `- ${footerPan}`, { size: 11.2 });
   }
 
   let embeddedSig = null;
