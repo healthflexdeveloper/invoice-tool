@@ -3,6 +3,7 @@
 import { amountInWords, formatIndian, parseAmount } from "./money.js";
 import { parsePdfBytes } from "./rapido-parser.js";
 import { renderInvoice } from "./invoice-pdf.js";
+import { BILLED_TO_CLIENT } from "./billed-to.js";
 import * as store from "./store.js";
 
 const MAX_SIGNATURE_BYTES = 2 * 1024 * 1024;
@@ -14,7 +15,6 @@ const state = {
   digits: 2,
   profiles: [],
   selectedId: null,
-  client: null,
   editingId: null,
   storageOK: true,
   sig: { pendingBlob: null, pendingMime: "", remove: false, previewUrl: "", currentUrl: "" },
@@ -31,13 +31,15 @@ const els = {
   invoiceNoHint: $("invoiceNoHint"),
   date: $("invoiceDate"),
   dateHint: $("dateHint"),
-  client: $("clientName"),
-  editClient: $("editClient"),
+  clientName: $("clientName"),
+  clientAddr1: $("clientAddr1"),
+  clientAddr2: $("clientAddr2"),
+  clientGst: $("clientGst"),
+  clientPan: $("clientPan"),
   totalAmount: $("totalAmount"),
   totalWords: $("totalWords"),
   totalCount: $("totalCount"),
   setupPrompt: $("setupPrompt"),
-  setupClient: $("setupClient"),
   setupProfile: $("setupProfile"),
   dropzone: $("dropzone"),
   fileInput: $("fileInput"),
@@ -72,16 +74,6 @@ const els = {
   sigRemove: $("sigRemove"),
   sigImage: $("sigImage"),
   sigEmpty: $("sigPreviewEmpty"),
-  clientDialog: $("clientDialog"),
-  clientForm: $("clientForm"),
-  clientError: $("clientError"),
-  clientSave: $("clientSave"),
-  clientCancel: $("clientCancel"),
-  clName: $("clName"),
-  clAddr1: $("clAddr1"),
-  clAddr2: $("clAddr2"),
-  clGst: $("clGst"),
-  clPan: $("clPan"),
   dataDialog: $("dataDialog"),
   dataError: $("dataError"),
   dataClose: $("dataClose"),
@@ -222,16 +214,21 @@ function renderProfileOptions(preferredId) {
   }
 }
 
-function updateClientStub() {
-  els.client.textContent = state.client && state.client.name ? state.client.name : "Not set";
+function renderClientBlock() {
+  // Billed-to is fixed for everyone; it mirrors the details printed on the invoice.
+  const c = BILLED_TO_CLIENT;
+  els.clientName.textContent = c.name;
+  els.clientAddr1.textContent = (c.address_lines && c.address_lines[0]) || "";
+  els.clientAddr2.textContent = (c.address_lines && c.address_lines[1]) || "";
+  els.clientGst.textContent = c.gst ? "GST No. " + c.gst : "";
+  els.clientPan.textContent = c.pan ? "PAN: " + c.pan : "";
+  els.clientGst.hidden = !c.gst;
+  els.clientPan.hidden = !c.pan;
 }
 
 function updateSetupPrompt() {
-  const needClient = !state.client;
-  const needProfile = state.profiles.length === 0;
-  els.setupPrompt.hidden = !(needClient || needProfile);
-  els.setupClient.hidden = !needClient;
-  els.setupProfile.hidden = !needProfile;
+  els.setupPrompt.hidden = state.profiles.length > 0;
+  els.setupProfile.hidden = state.profiles.length > 0;
 }
 
 /* ---------------------------------------------------------------- profile dialog */
@@ -463,54 +460,6 @@ async function saveProfileSubmit(e) {
   } catch (err) {
     showDialogError(els.profileError, "Could not save these details. " + (err.message || ""));
     els.profileSave.disabled = false;
-  }
-}
-
-/* ---------------------------------------------------------------- client dialog */
-
-function openClientDialog() {
-  const c = state.client || { name: "", address_lines: ["", ""], gst: "", pan: "" };
-  els.clName.value = c.name || "";
-  els.clAddr1.value = (c.address_lines && c.address_lines[0]) || "";
-  els.clAddr2.value = (c.address_lines && c.address_lines[1]) || "";
-  els.clGst.value = c.gst || "";
-  els.clPan.value = c.pan || "";
-  hideDialogError(els.clientError);
-  els.clientSave.disabled = false;
-  openDialog(els.clientDialog);
-  requestAnimationFrame(() => els.clName.focus());
-}
-
-function closeClientDialog() {
-  closeDialog(els.clientDialog);
-}
-
-async function saveClientSubmit(e) {
-  e.preventDefault();
-  hideDialogError(els.clientError);
-  let client;
-  try {
-    client = store.validateClientInput({
-      name: els.clName.value,
-      address_lines: [els.clAddr1.value, els.clAddr2.value],
-      gst: els.clGst.value,
-      pan: els.clPan.value,
-    });
-  } catch (err) {
-    showDialogError(els.clientError, err.message || "Could not save these details.");
-    return;
-  }
-  els.clientSave.disabled = true;
-  try {
-    await store.saveClient(client);
-    state.client = client;
-    closeClientDialog();
-    updateClientStub();
-    updateSetupPrompt();
-    clearError();
-  } catch (err) {
-    showDialogError(els.clientError, "Could not save these details. " + (err.message || ""));
-    els.clientSave.disabled = false;
   }
 }
 
@@ -874,7 +823,7 @@ async function generate() {
       dateStr,
       items,
       profile: pdfProfile,
-      client: state.client || { name: "", address_lines: ["", ""], gst: "", pan: "" },
+      client: BILLED_TO_CLIENT,
     });
 
     const nextNo = Math.max(Number(profile.nextInvoiceNo) || 1, number + 1);
@@ -963,7 +912,7 @@ async function importFileChanged() {
     const normalized = store.normalizeBackup(obj);
     state.pendingImport = normalized;
     const n = normalized.profiles.length;
-    els.importSummary.textContent = `This backup has ${n} billing ${n === 1 ? "person" : "people"} and client “${normalized.client.name}”. Restoring it replaces everything saved in this browser.`;
+    els.importSummary.textContent = `This backup has ${n} billing ${n === 1 ? "person" : "people"} with counters and signatures. Restoring it replaces the billing people saved in this browser.`;
     els.importSummary.hidden = false;
     els.importConfirm.hidden = false;
   } catch (err) {
@@ -986,10 +935,9 @@ async function confirmImport() {
     }
     const result = await store.importData(normalized);
     state.profiles = result.profiles;
-    state.client = result.client;
     state.pendingImport = null;
     closeDataDialog();
-    updateClientStub();
+    renderClientBlock();
     updateSetupPrompt();
     updateTotals();
     renderProfileOptions(state.profiles.length ? state.profiles[0].id : "");
@@ -1006,11 +954,10 @@ function applyStorageBlocked() {
   state.storageOK = false;
   els.setupPrompt.hidden = true;
   els.editProfile.hidden = true;
-  els.editClient.disabled = true;
   els.openData.disabled = true;
   els.generate.disabled = true;
   els.profileSelect.disabled = true;
-  showError("Your browser is blocking local storage for this page (for example in private mode or with site data turned off). Profiles, client details and backups can't be saved here. Allow site data for this page, then reload.");
+  showError("Your browser is blocking local storage for this page (for example in private mode or with site data turned off). Billing people and backups can't be saved here. Allow site data for this page, then reload.");
 }
 
 function wireEvents() {
@@ -1049,9 +996,7 @@ function wireEvents() {
     });
   });
 
-  els.setupClient.addEventListener("click", openClientDialog);
   els.setupProfile.addEventListener("click", () => openProfileDialog(null));
-  els.editClient.addEventListener("click", openClientDialog);
 
   els.addRow.addEventListener("click", () => {
     const row = newRow({ checked: true });
@@ -1116,14 +1061,6 @@ function wireEvents() {
     renderSignaturePreview();
   });
 
-  /* client dialog */
-  els.clientCancel.addEventListener("click", closeClientDialog);
-  els.clientDialog.addEventListener("cancel", (e) => {
-    e.preventDefault();
-    closeClientDialog();
-  });
-  els.clientForm.addEventListener("submit", saveClientSubmit);
-
   /* data dialog */
   els.dataClose.addEventListener("click", closeDataDialog);
   els.dataDialog.addEventListener("cancel", (e) => {
@@ -1142,20 +1079,17 @@ async function init() {
   updateTotals();
   renderRows();
 
+  renderClientBlock();
   try {
     if (!store.isStorageAvailable()) throw new Error("Local storage is not available.");
     await store.openDb();
-    const [profiles, client] = await Promise.all([store.listProfiles(), store.getClient()]);
-    state.profiles = profiles;
-    state.client = client;
+    state.profiles = await store.listProfiles();
   } catch (err) {
     state.profiles = [];
-    state.client = null;
     applyStorageBlocked();
   }
 
   if (state.storageOK) {
-    updateClientStub();
     updateSetupPrompt();
     renderProfileOptions("");
     updateTotals();

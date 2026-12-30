@@ -6,6 +6,7 @@
   <meta name="robots" content="noindex, nofollow">
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self'; worker-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'">
   <title>Invoice desk</title>
+  <meta name="theme-color" content="#23272b">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="css/style.css">
 </head>
@@ -39,11 +40,12 @@
         </div>
 
         <div class="client-block">
-          <div class="client-head">
-            <span class="eyebrow">Billed to</span>
-            <button type="button" class="link-btn" id="editClient">Edit</button>
-          </div>
-          <span class="client-name" id="clientName">Not set</span>
+          <span class="eyebrow">Billed to</span>
+          <span class="client-name" id="clientName"></span>
+          <span class="client-line" id="clientAddr1"></span>
+          <span class="client-line" id="clientAddr2"></span>
+          <span class="client-line client-tax" id="clientGst"></span>
+          <span class="client-line client-tax" id="clientPan"></span>
         </div>
 
         <div class="total-block" aria-live="polite">
@@ -53,15 +55,14 @@
           <div class="total-count" id="totalCount">No rides added yet</div>
         </div>
 
-        <p class="stub-note">Saved in this browser only. Use Backup / Restore to keep a copy.</p>
+        <p class="stub-note">Billing people are saved in this browser only. Use Backup / Restore to keep a copy.</p>
       </aside>
 
       <section class="main" aria-label="Rides">
         <div class="setup-prompt" id="setupPrompt" hidden>
-          <strong>Finish setting up your invoice desk</strong>
-          <p>Your details stay in this browser. Nothing is uploaded anywhere.</p>
+          <strong>Add who is billing</strong>
+          <p>Enter the name, bank details and optional signature for the person issuing invoices. Everything stays in this browser.</p>
           <div class="setup-actions">
-            <button type="button" class="btn btn-small" id="setupClient">Add billed-to client</button>
             <button type="button" class="btn btn-small" id="setupProfile">Add billing person</button>
           </div>
         </div>
@@ -193,61 +194,22 @@
     <input type="file" id="sigFile" accept="image/png,image/jpeg,image/webp" hidden>
   </dialog>
 
-  <dialog id="clientDialog" class="sheet-dialog sheet-dialog-narrow" aria-labelledby="clientDialogTitle">
-    <form id="clientForm" novalidate>
-      <header class="dialog-head">
-        <h2 id="clientDialogTitle">Billed-to client</h2>
-        <p>These details print under “To,” on every invoice. Saved in this browser only.</p>
-      </header>
-
-      <div class="dialog-grid">
-        <div class="d-field wide">
-          <label for="clName">Client name</label>
-          <input id="clName" type="text" autocomplete="off" placeholder="e.g. M/s. Example Traders Private Limited">
-        </div>
-        <div class="d-field wide">
-          <label for="clAddr1">Address, line 1</label>
-          <input id="clAddr1" type="text" autocomplete="off">
-        </div>
-        <div class="d-field wide">
-          <label for="clAddr2">Address, line 2</label>
-          <input id="clAddr2" type="text" autocomplete="off">
-        </div>
-        <div class="d-field">
-          <label for="clGst">GST number (optional)</label>
-          <input id="clGst" type="text" autocomplete="off">
-        </div>
-        <div class="d-field">
-          <label for="clPan">PAN (optional)</label>
-          <input id="clPan" type="text" autocomplete="off">
-        </div>
-      </div>
-
-      <div class="banner error dialog-error" id="clientError" role="alert" hidden></div>
-
-      <footer class="dialog-actions">
-        <button type="button" class="link-btn" id="clientCancel">Cancel</button>
-        <button type="submit" class="btn btn-primary" id="clientSave">Save client</button>
-      </footer>
-    </form>
-  </dialog>
-
   <dialog id="dataDialog" class="sheet-dialog sheet-dialog-narrow" aria-labelledby="dataDialogTitle">
     <div class="dialog-body">
       <header class="dialog-head">
         <h2 id="dataDialogTitle">Backup &amp; restore</h2>
-        <p>Profiles, bank details, signatures, counters and the client block live only in this browser. Download a backup before clearing browser data or moving to another computer.</p>
+        <p>Billing people, bank details, signatures and counters live only in this browser. Download a backup before clearing browser data or moving to another computer.</p>
       </header>
 
       <section class="data-section">
         <h3>Backup</h3>
-        <p>Downloads a file with the client details and every billing person, including signatures. It is not encrypted — keep it somewhere safe.</p>
+        <p>Downloads a file with every billing person, including bank details, counters and signatures. It is not encrypted — keep it somewhere safe.</p>
         <button type="button" class="btn btn-small" id="exportBackup">Download backup file</button>
       </section>
 
       <section class="data-section">
         <h3>Restore</h3>
-        <p>Choose an <code>invoice-desk-backup.json</code> file. Restoring replaces everything currently saved in this browser.</p>
+        <p>Choose an <code>invoice-desk-backup.json</code> file. Restoring replaces the billing people currently saved in this browser.</p>
         <input type="file" id="importFile" accept="application/json,.json" class="visually-hidden" tabindex="-1">
         <button type="button" class="btn btn-small" id="importChoose">Choose backup file</button>
         <div class="import-summary" id="importSummary" hidden></div>

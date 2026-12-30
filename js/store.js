@@ -1,5 +1,7 @@
 /* Local storage (IndexedDB) + backup/restore helpers for the invoice desk. */
 
+import { BILLED_TO_CLIENT } from "./billed-to.js";
+
 export const DB_NAME = "invoice-desk";
 export const DB_VERSION = 1;
 const LAST_PROFILE_KEY = "invoiceDesk.lastProfileId";
@@ -156,45 +158,12 @@ export async function listProfiles() {
   return sortProfiles(Array.isArray(all) ? all : []);
 }
 
-export async function getClient() {
-  const db = await openDb();
-  const tx = db.transaction("settings", "readonly");
-  const row = await reqDone(tx.objectStore("settings").get("client"));
-  if (!row) return null;
-  return normalizeStoredClient(row);
-}
-
-function normalizeStoredClient(row) {
-  const name = clean(row.name);
-  if (!name) return null;
-  const addr = Array.isArray(row.address_lines) ? row.address_lines : [];
-  return {
-    name,
-    address_lines: [clean(addr[0]), clean(addr[1])],
-    gst: clean(row.gst),
-    pan: clean(row.pan),
-  };
-}
-
 export async function saveProfile(profile) {
   const db = await openDb();
   const tx = db.transaction("profiles", "readwrite");
   tx.objectStore("profiles").put(profile);
   await txDone(tx);
   return profile;
-}
-
-export async function saveClient(client) {
-  const db = await openDb();
-  const tx = db.transaction("settings", "readwrite");
-  tx.objectStore("settings").put({
-    key: "client",
-    name: clean(client.name),
-    address_lines: [clean((client.address_lines || [])[0]), clean((client.address_lines || [])[1])],
-    gst: clean(client.gst),
-    pan: clean(client.pan),
-  });
-  await txDone(tx);
 }
 
 /* ---------------------------------------------------------------- validation */
@@ -242,24 +211,11 @@ export function validateProfileInput(raw, existingProfiles, originalId) {
   };
 }
 
-export function validateClientInput(raw) {
-  const name = clean(raw && raw.name);
-  if (!name) throw new Error("Add the client name that should appear on the invoice.");
-  const addr = Array.isArray(raw.address_lines) ? raw.address_lines : [];
-  return {
-    name,
-    address_lines: [clean(addr[0]), clean(addr[1])],
-    gst: clean(raw.gst),
-    pan: clean(raw.pan),
-  };
-}
-
 /* ---------------------------------------------------------------- backup */
 
 /** Build the JSON backup object from what is stored in IndexedDB. */
 export async function exportData() {
   const profiles = await listProfiles();
-  const client = await getClient();
   const outProfiles = [];
   for (const p of profiles) {
     let signature = null;
@@ -290,13 +246,20 @@ export async function exportData() {
     app: "invoice-desk",
     version: 1,
     exportedAt: new Date().toISOString(),
-    client: client || null,
+    // Billed-to is fixed in the app; it is included for reference only and ignored on restore.
+    client: {
+      name: BILLED_TO_CLIENT.name,
+      address_lines: BILLED_TO_CLIENT.address_lines.slice(),
+      gst: BILLED_TO_CLIENT.gst,
+      pan: BILLED_TO_CLIENT.pan,
+    },
     profiles: outProfiles,
   };
 }
 
 /**
- * Validate an imported backup object and turn it into storable profiles/client.
+ * Validate an imported backup object and turn it into storable profiles.
+ * Any client block in the file is ignored: billed-to is fixed in the app.
  * Throws an Error with a user-facing message when the file is not usable.
  */
 export function normalizeBackup(obj, makeId = newId) {
@@ -311,15 +274,6 @@ export function normalizeBackup(obj, makeId = newId) {
   }
   if (!Array.isArray(obj.profiles)) {
     throw new Error("This backup file is missing its billing people.");
-  }
-  if (!obj.client || typeof obj.client !== "object") {
-    throw new Error("This backup file is missing the client details.");
-  }
-  let client;
-  try {
-    client = validateClientInput(obj.client);
-  } catch (err) {
-    throw new Error("This backup file is missing the client name.");
   }
 
   const seen = new Set();
@@ -384,10 +338,10 @@ export function normalizeBackup(obj, makeId = newId) {
     };
   });
 
-  return { client, profiles };
+  return { profiles };
 }
 
-/** Replace everything stored locally with the given normalized client + profiles. */
+/** Replace the stored billing people with the given normalized profiles. */
 export async function importData(normalized) {
   const db = await openDb();
   const stored = normalized.profiles.map((p) => {
@@ -410,17 +364,10 @@ export async function importData(normalized) {
       order: p.order,
     };
   });
-  const tx = db.transaction(["profiles", "settings"], "readwrite");
+  const tx = db.transaction("profiles", "readwrite");
   const profileStore = tx.objectStore("profiles");
   profileStore.clear();
   for (const p of stored) profileStore.put(p);
-  tx.objectStore("settings").put({
-    key: "client",
-    name: normalized.client.name,
-    address_lines: normalized.client.address_lines,
-    gst: normalized.client.gst,
-    pan: normalized.client.pan,
-  });
   await txDone(tx);
-  return { client: normalized.client, profiles: sortProfiles(stored) };
+  return { profiles: sortProfiles(stored) };
 }
