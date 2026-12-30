@@ -333,14 +333,14 @@ export async function renderInvoice(opts) {
     pg.right(INVOICE_RIGHT, 64.0, `Invoice No - ${invoiceNo} (continued)`, { size: 9.8 });
   }
 
-  const heading = "Pending Payments -";
+  const heading = "Affiliate reimbursement -";
 
   function drawTable(pg, pageData, numberStart, continued) {
     const top = pageData.top;
     const pageItems = pageData.items;
     const isLast = pageData.last;
 
-    const tableHeading = continued ? "Pending Payments (continued) -" : heading;
+    const tableHeading = continued ? "Affiliate reimbursement (continued) -" : heading;
     const itemsTop = top + HEADER_H;
     const itemsH = itemsHeight(pageItems);
     const itemsBottom = itemsTop + itemsH;
