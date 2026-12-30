@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self'; worker-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self'; img-src 'self' blob: data:; connect-src 'self'; worker-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'">
   <title>Invoice desk</title>
   <meta name="theme-color" content="#23272b">
   <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -118,6 +118,21 @@
         <h2 id="profileDialogTitle">Issuer &amp; bank details</h2>
         <p>These print on the letterhead, sign-off and bank details of this person's invoices. Each person keeps their own invoice number.</p>
       </header>
+
+      <section class="ocr-panel" id="ocrPanel" aria-labelledby="ocrTitle">
+        <div class="ocr-head">
+          <div class="ocr-copy">
+            <h3 id="ocrTitle">Autofill from a screenshot</h3>
+            <p>Take a screenshot of your bank details and paste it here with Ctrl+V, drop it below, or choose a file. Text is read on this device — the image is not uploaded.</p>
+          </div>
+          <button type="button" class="btn btn-small" id="ocrChoose">Choose screenshot</button>
+        </div>
+        <div class="ocr-drop" id="ocrDrop" role="button" tabindex="0" aria-label="Paste with Ctrl+V or drop a bank details screenshot">
+          Paste with <strong>Ctrl+V</strong> or drop a screenshot here
+        </div>
+        <div class="ocr-status" id="ocrStatus" role="status" hidden></div>
+        <input type="file" id="ocrFile" accept="image/png,image/jpeg,image/webp" class="visually-hidden" tabindex="-1">
+      </section>
 
       <div class="dialog-grid">
         <div class="d-field">

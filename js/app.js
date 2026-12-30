@@ -4,6 +4,7 @@ import { amountInWords, formatIndian, parseAmount } from "./money.js";
 import { parsePdfBytes } from "./rapido-parser.js";
 import { renderInvoice } from "./invoice-pdf.js";
 import { BILLED_TO_CLIENT } from "./billed-to.js";
+import { recognizeBankDetails, disposeBankOcr } from "./bank-ocr.js";
 import * as store from "./store.js";
 
 const MAX_SIGNATURE_BYTES = 2 * 1024 * 1024;
@@ -18,6 +19,7 @@ const state = {
   editingId: null,
   storageOK: true,
   sig: { pendingBlob: null, pendingMime: "", remove: false, previewUrl: "", currentUrl: "" },
+  ocr: { token: 0, busy: false },
   resultUrl: "",
   pendingImport: null,
 };
@@ -69,6 +71,11 @@ const els = {
   pfBranch1: $("pfBranch1"),
   pfBranch2: $("pfBranch2"),
   pfBankPan: $("pfBankPan"),
+  ocrPanel: $("ocrPanel"),
+  ocrChoose: $("ocrChoose"),
+  ocrDrop: $("ocrDrop"),
+  ocrStatus: $("ocrStatus"),
+  ocrFile: $("ocrFile"),
   sigFile: $("sigFile"),
   sigChoose: $("sigChoose"),
   sigRemove: $("sigRemove"),
@@ -257,6 +264,145 @@ function renderSignaturePreview() {
   els.sigRemove.hidden = !src;
 }
 
+function setOcrStatus(text, kind) {
+  const el = els.ocrStatus;
+  el.classList.remove("is-busy", "is-done", "is-error");
+  if (!text) {
+    el.hidden = true;
+    el.textContent = "";
+    return;
+  }
+  if (kind) el.classList.add("is-" + kind);
+  el.textContent = text;
+  el.hidden = false;
+}
+
+function resetOcrUi() {
+  state.ocr.token += 1;
+  state.ocr.busy = false;
+  els.ocrChoose.disabled = false;
+  els.ocrDrop.classList.remove("is-dragging");
+  els.ocrFile.value = "";
+  setOcrStatus("", "");
+  disposeBankOcr().catch(() => {});
+}
+
+function markOcrFilled(input) {
+  input.classList.remove("ocr-filled");
+  // Restart the highlight when the same input is filled again.
+  void input.offsetWidth;
+  input.classList.add("ocr-filled");
+}
+
+function applyOcrResult(result) {
+  const filled = [];
+  const fill = (input, value, label, trackLabel = label) => {
+    const text = typeof value === "string" ? value.trim() : "";
+    if (!text) return false;
+    input.value = text;
+    markOcrFilled(input);
+    if (trackLabel && !filled.includes(trackLabel)) filled.push(trackLabel);
+    return true;
+  };
+  fill(els.pfAccName, result.account_name, "Account name");
+  fill(els.pfAccNo, result.account_number, "Account number");
+  fill(els.pfAccType, result.account_type, "Account type");
+  fill(els.pfIfsc, result.ifsc, "IFSC code");
+  fill(els.pfBank, result.bank_name, "Bank name");
+  const lines = Array.isArray(result.branch_lines) ? result.branch_lines : [];
+  fill(els.pfBranch1, lines[0] || "", "", "Branch address");
+  fill(els.pfBranch2, lines[1] || "", "", "Branch address");
+  if (result.pan) {
+    fill(els.pfPan, result.pan, "PAN");
+    fill(els.pfBankPan, result.pan, "", "PAN");
+  }
+  if (!filled.length) {
+    setOcrStatus("No bank details were recognised in that screenshot. Try a clearer or tightly cropped image.", "error");
+    return;
+  }
+  const prefix = filled.length === 1 ? "Filled 1 field" : `Filled ${filled.length} fields`;
+  setOcrStatus(`${prefix} from the screenshot: ${filled.join(", ")}. Check the details and save.`, "done");
+}
+
+async function handleOcrImage(file) {
+  if (!file || state.ocr.busy) return;
+  if (!els.profileDialog.open) return;
+  const kind = allowedImageKindByName(file);
+  if (!kind) {
+    setOcrStatus("Use a PNG, JPG or WebP screenshot.", "error");
+    return;
+  }
+  if (!file.size) {
+    setOcrStatus("That screenshot is empty. Take the screenshot again or choose another file.", "error");
+    return;
+  }
+  hideDialogError(els.profileError);
+  state.ocr.busy = true;
+  const token = ++state.ocr.token;
+  els.ocrChoose.disabled = true;
+  els.ocrDrop.classList.remove("is-dragging");
+  setOcrStatus("Preparing screenshot…", "busy");
+  let stage = "preparing";
+  try {
+    const result = await recognizeBankDetails(file, {
+      onProgress(info) {
+        if (token !== state.ocr.token) return;
+        stage = info.stage;
+        if (info.stage === "preparing") {
+          setOcrStatus("Preparing screenshot…", "busy");
+        } else if (info.stage === "loading") {
+          setOcrStatus("Starting the text reader… (first time may take a few seconds)", "busy");
+        } else if (info.stage === "recognizing") {
+          const pct = Math.round((info.progress || 0) * 100);
+          setOcrStatus(pct > 0 ? `Reading screenshot… ${pct}%` : "Reading screenshot…", "busy");
+        }
+      },
+    });
+    if (token !== state.ocr.token) return;
+    state.ocr.busy = false;
+    els.ocrChoose.disabled = false;
+    applyOcrResult(result);
+  } catch (err) {
+    if (token !== state.ocr.token) return;
+    state.ocr.busy = false;
+    els.ocrChoose.disabled = false;
+    if (stage === "preparing") {
+      setOcrStatus("Could not open that image. Use a PNG, JPG or WebP screenshot.", "error");
+    } else {
+      setOcrStatus("The screenshot reader could not read that image. Check your connection and try again.", "error");
+    }
+  }
+}
+
+function handleProfilePaste(e) {
+  if (!els.profileDialog.open) return;
+  const clipboard = e.clipboardData;
+  if (!clipboard) return;
+  const types = Array.from(clipboard.types || []);
+  const target = e.target;
+  const inTextField = target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA");
+  // Let normal text pastes into fields work; only take over when an image is pasted.
+  if (inTextField && types.includes("text/plain")) return;
+  let file = null;
+  for (const item of Array.from(clipboard.items || [])) {
+    if (item.kind === "file" && String(item.type || "").startsWith("image/")) {
+      file = item.getAsFile();
+      if (file) break;
+    }
+  }
+  if (!file) {
+    for (const candidate of Array.from(clipboard.files || [])) {
+      if (String(candidate.type || "").startsWith("image/")) {
+        file = candidate;
+        break;
+      }
+    }
+  }
+  if (!file) return;
+  e.preventDefault();
+  handleOcrImage(file);
+}
+
 function fillProfileDialog(profile) {
   state.editingId = profile ? profile.id : null;
   els.profileDialogTitle.textContent = profile ? "Edit issuer & bank details" : "Add a new person";
@@ -284,6 +430,9 @@ function fillProfileDialog(profile) {
       : "",
   };
   els.sigFile.value = "";
+  [els.pfAccName, els.pfAccNo, els.pfAccType, els.pfIfsc, els.pfBank, els.pfBranch1, els.pfBranch2, els.pfPan, els.pfBankPan]
+    .forEach((input) => input.classList.remove("ocr-filled"));
+  resetOcrUi();
   hideDialogError(els.profileError);
   els.profileSave.disabled = false;
   renderSignaturePreview();
@@ -297,6 +446,7 @@ function openProfileDialog(profile) {
 
 function closeProfileDialog() {
   closeDialog(els.profileDialog);
+  resetOcrUi();
   revokeSigUrls();
   state.sig = { pendingBlob: null, pendingMime: "", remove: false, previewUrl: "", currentUrl: "" };
   if (els.profileSelect.value === "__new__" && state.selectedId) {
@@ -319,7 +469,7 @@ function webpMagic(bytes) {
   return tag(0) + tag(1) + tag(2) + tag(3) === "RIFF" && tag(8) + tag(9) + tag(10) + tag(11) === "WEBP";
 }
 
-function allowedSigKindByName(file) {
+function allowedImageKindByName(file) {
   const lower = (file.name || "").toLowerCase();
   const type = (file.type || "").toLowerCase();
   if (type === "image/png" || lower.endsWith(".png")) return "png";
@@ -350,7 +500,7 @@ async function webpToPng(blob) {
 async function handleSigFile(file) {
   if (!file) return;
   hideDialogError(els.profileError);
-  const allowed = allowedSigKindByName(file);
+  const allowed = allowedImageKindByName(file);
   if (!allowed) {
     showDialogError(els.profileError, "Use a PNG, JPG or WebP image for the signature.");
     return;
@@ -1042,6 +1192,53 @@ function wireEvents() {
     closeProfileDialog();
   });
   els.profileForm.addEventListener("submit", saveProfileSubmit);
+
+  [els.pfAccName, els.pfAccNo, els.pfAccType, els.pfIfsc, els.pfBank, els.pfBranch1, els.pfBranch2, els.pfPan, els.pfBankPan]
+    .forEach((input) => {
+      input.addEventListener("input", () => input.classList.remove("ocr-filled"));
+    });
+
+  /* screenshot autofill */
+  els.ocrChoose.addEventListener("click", () => {
+    if (!state.ocr.busy) els.ocrFile.click();
+  });
+  els.ocrFile.addEventListener("change", () => {
+    const file = els.ocrFile.files && els.ocrFile.files[0];
+    els.ocrFile.value = "";
+    handleOcrImage(file);
+  });
+  els.ocrDrop.addEventListener("click", () => {
+    if (!state.ocr.busy) els.ocrFile.click();
+  });
+  els.ocrDrop.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      if (!state.ocr.busy) els.ocrFile.click();
+    }
+  });
+  ["dragenter", "dragover"].forEach((evt) => {
+    els.ocrDrop.addEventListener(evt, (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!state.ocr.busy) els.ocrDrop.classList.add("is-dragging");
+    });
+  });
+  ["dragleave", "dragend"].forEach((evt) => {
+    els.ocrDrop.addEventListener(evt, (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      els.ocrDrop.classList.remove("is-dragging");
+    });
+  });
+  els.ocrDrop.addEventListener("drop", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    els.ocrDrop.classList.remove("is-dragging");
+    if (state.ocr.busy) return;
+    const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (file) handleOcrImage(file);
+  });
+  document.addEventListener("paste", handleProfilePaste);
 
   els.sigChoose.addEventListener("click", () => els.sigFile.click());
   els.sigFile.addEventListener("change", () => {
